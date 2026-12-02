@@ -9,6 +9,8 @@ import {
   CLARITY_RATINGS, PANEL_AREA
 } from '../src/clarity.js';
 import { simulate } from '../src/sim.js';
+import { encodeWav } from '../src/export.js';
+import { applyBandpass, bandpassBiquad, BAND_Q, BAND_STAGES } from '../src/ir.js';
 import {
   DEFAULT_ROOM, SURFACE_IDS, OCTAVE_BANDS, eyringRT60,
   SABINE_K, equivalentAbsorptionArea
@@ -169,6 +171,39 @@ test('clarityTable of a decaying sine reports a finite 1 kHz C50', () => {
   assert.ok(Number.isFinite(t.bands[3].d50));
 });
 
+test('a delayed simulation splits each clarity window at the direct arrival and preserves WAV timing', () => {
+  const sim = simulate({
+    dims: { x: 40, y: 4.5, z: 3 }, source: { x: 2, y: 2, z: 1.2 },
+    listener: { x: 36, y: 2, z: 1.2 }, maxOrder: 0, seed: 7
+  });
+  assert.equal(sim.ok, true);
+  assert.ok(sim.stats.directDelayMs > 80);
+  const onset = 34 / 343;
+  const measure = (ir, ms) => {
+    const boundary = Math.round((onset + ms / 1000) * sim.sampleRate);
+    const energy = (samples) => samples.reduce((sum, x) => sum + x * x, 0);
+    return [energy(ir.subarray(0, boundary)), energy(ir.subarray(boundary))];
+  };
+  const check = (samples, row) => {
+    const [e50, l50] = measure(samples, 50);
+    const [e80, l80] = measure(samples, 80);
+    close(row.c50, 10 * Math.log10(e50 / l50));
+    close(row.c80, 10 * Math.log10(e80 / l80));
+    close(row.d50, e50 / (e50 + l50));
+  };
+  check(sim.ir, sim.clarity.broadband);
+  for (const row of sim.clarity.bands) {
+    const samples = applyBandpass(bandpassBiquad(row.frequency, BAND_Q, sim.sampleRate), sim.ir, BAND_STAGES);
+    check(samples, row);
+  }
+  const first = Math.floor(onset * sim.sampleRate);
+  assert.ok(sim.ir.subarray(0, first).every((s) => s === 0));
+  assert.notEqual(sim.ir[first], 0);
+  const wav = new DataView(encodeWav(sim.playback, sim.sampleRate));
+  for (let i = 0; i < first; i++) assert.equal(wav.getInt16(44 + 2 * i, true), 0);
+  assert.notEqual(wav.getInt16(44 + 2 * first, true), 0);
+});
+
 /* ---------------- ansiVolumeLimit ---------------- */
 
 test('ANSI volume limits follow the standard boundaries', () => {
@@ -270,6 +305,19 @@ test('the recommended panels actually cover the deficit', () => {
   const tr = treatmentFor(D, ALL('concrete'), 0.6, 3, 'acoustictile');
   const covered = tr.panelCount * tr.panelAreaM2 * tr.panelAlpha;
   assert.ok(covered >= tr.deficitSabines - 1e-9, covered + ' vs ' + tr.deficitSabines);
+});
+
+test('ceiling coverage uses whole panels, not the unrounded Sabine area', () => {
+  const dims = { x: 3, y: 3, z: 2.5 };
+  const materials = ALL('concrete');
+  const current = equivalentAbsorptionArea(dims, materials, 3);
+  const limit = SABINE_K * 22.5 / (current + 8.9 * 0.85);
+  const tr = treatmentFor(dims, materials, limit);
+  close(tr.areaNeededM2, 8.9);
+  close(tr.panelCoverageM2, 9.6);
+  assert.equal(tr.ceilingAreaM2, 9);
+  assert.equal(tr.exceedsCeilingArea, true);
+  assert.equal(treatmentFor(D, materials, 0.6).exceedsCeilingArea, false);
 });
 
 test('no deficit means no treatment recommendation', () => {

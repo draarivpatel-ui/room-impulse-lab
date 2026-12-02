@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { simulate } from '../src/sim.js';
 import { DEFAULT_ROOM, SURFACE_IDS } from '../src/acoustics.js';
+import { exportJson, toCsv } from '../src/export.js';
 import {
   reportBody, buildReport, reportJson, verifyReport, canonicalJson,
   clarityRows, ansiRows
@@ -25,6 +26,40 @@ test('reportBody carries the room, model, clarity and ANSI sections', () => {
   assert.ok(['PASS', 'FAIL', 'SCOPE'].includes(b.ansiS1260.verdict));
   assert.ok('broadband' in b.clarity && 'bands' in b.clarity);
   assert.equal(b.clarity.bands.length, 6);
+});
+
+test('classroom and decay exports qualify modeled results and flag impossible ceiling coverage', () => {
+  const config = {
+    dims: { x: 9, y: 8, z: 3.8 },
+    materials: Object.fromEntries(SURFACE_IDS.map((s) => [s, 'concrete'])),
+    sampleRate: 16000, seed: 7
+  };
+  const short = simulate({ ...config, duration: 0.3 });
+  const long = simulate({ ...config, duration: 4 });
+  assert.ok(short.ok && long.ok);
+  assert.deepEqual(short.ansi, long.ansi);
+  assert.equal(short.ansi.verdict, 'FAIL');
+  assert.equal(short.ansi.basis, 'Eyring');
+  for (const b of short.ansi.bands) assert.equal(b.t60, short.summary.bands[b.band].eyring);
+  assert.equal(short.broadband.decayMayBeTruncated, true);
+  for (const b of [2, 3, 4]) assert.equal(short.measured[b].decayMayBeTruncated, true);
+  assert.equal(long.measured[2].decayMayBeTruncated, true);
+  assert.equal(long.measured[3].decayMayBeTruncated, false);
+  assert.equal(long.measured[4].decayMayBeTruncated, false);
+  assert.ok(short.measured[2].t30 < short.ansi.limit);
+  assert.ok(long.measured[2].t30 > long.ansi.limit);
+  const report = reportBody(short);
+  assert.match(report.ansiS1260.scope, /RT screen only; not a compliance determination/);
+  const treatment = report.ansiS1260.treatment;
+  assert.match(treatment.basis, /Preliminary Sabine estimate/);
+  assert.equal(treatment.ceilingAreaM2, 72);
+  assert.ok(treatment.panelCoverageM2 > 72);
+  assert.equal(treatment.exceedsCeilingArea, true);
+  assert.match(toCsv(ansiRows(short.ansi)), /Eyring,RT screen only; not a compliance determination/);
+  assert.equal(ansiRows(short.ansi)[0].exceeds_ceiling_area, true);
+  assert.equal(clarityRows(short.clarity)[3].decay_may_be_truncated, true);
+  assert.equal(report.clarity.bands[3].decayMayBeTruncated, true);
+  assert.equal(JSON.parse(exportJson(short)).bands[3].decay_may_be_truncated, true);
 });
 
 test('reportBody embeds the exact simulation config', () => {

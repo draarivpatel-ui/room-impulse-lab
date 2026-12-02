@@ -39,19 +39,23 @@ No build step, no install, and the page makes no network requests once served.
   path plus a seeded stochastic octave-band tail matched to the Eyring decay.
 - **Schroeder analysis**: backward integration of the squared response into an
   energy decay curve, then EDT (0 to -10 dB), T20 (-5 to -25 dB) and T30
-  (-5 to -35 dB) least-squares fits extrapolated to the full 60 dB.
-- **ISO 3382 clarity suite**: C50 speech clarity and C80 music clarity in dB,
-  D50 definition as an early-energy fraction, plus per-band EDT/T20/T30, all
-  measured on the synthesized impulse response at every octave band.
-- **ANSI S12.60 classroom check**: compares measured octave-band RT60 at
-  500/1000/2000 Hz against the 0.6 s (rooms to 283 m3) and 0.7 s (to 566 m3)
-  limits, reports PASS/FAIL/SCOPE, and sizes a treatment plan in acoustic
-  ceiling panels when the room fails.
+  (-5 to -35 dB) least-squares fits extrapolated to the full 60 dB. A fit
+  needs both endpoints. The app flags possible truncation bias when the
+  post-arrival buffer is shorter than the modeled time to -45 dB, a 10 dB
+  margin past the T30 endpoint. This is a warning, not a validation of a fit.
+- **ISO 3382 clarity suite**: C50, C80 and D50 use windows measured from the
+  direct arrival, in broadband and in each octave band. The waveform and WAV
+  preserve propagation delay. The table also reports per-band EDT/T20/T30.
+- **Eyring-based classroom RT screen**: compares modeled octave-band RT60 at
+  500/1000/2000 Hz against the ANSI S12.60 thresholds of 0.6 s (rooms to 283 m3)
+  and 0.7 s (to 566 m3). PASS/FAIL/SCOPE is a screening result, not measured
+  compliance. The preliminary Sabine panel estimate assumes added absorption
+  and flags rounded panel coverage that exceeds the ceiling area.
 - **Interactive ray-bounce plan**: a draggable SVG floorplan drawing the
   direct, first-order and second-order specular paths with bounce points on
   the walls. Moving the source or listener (pointer drag or arrow keys)
   re-runs the whole simulation live: RT60, C50, the Schroeder decay curve and
-  the ANSI verdict all update.
+  the classroom RT screen all update.
 - **Real WAV export**: the impulse response downloads as a 16-bit PCM mono
   RIFF/WAVE file, loadable in any DAW or convolution reverb.
 - **A/B convolution audition**: toggles a dry sweep against the same sweep
@@ -101,7 +105,7 @@ absorption coefficients are representative mid-band teaching values.
 npm test        # node --test
 ```
 
-The suite (node:test, zero dependencies) holds **338 passing tests** covering
+The suite (node:test, zero dependencies) holds **344 tests** covering
 the closed-form acoustics against hand-computed values, the image-source
 lattice, impulse synthesis, Schroeder fitting recovery, clarity metrics and
 ANSI boundaries, ray-bounce fold geometry, SHA-256 vectors, report

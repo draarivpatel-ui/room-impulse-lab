@@ -216,17 +216,24 @@ export function fitDecay(edc, sampleRate, hiDb = -5, loDb = -35) {
   const sr = Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 44100;
   const xs = [];
   const ys = [];
-  let started = false;
-  for (let i = 0; i < edc.length; i++) {
-    const v = edc[i];
-    if (!started && v <= hiDb) started = true;
-    if (started) {
-      if (v < loDb) break;
-      xs.push(i / sr);
-      ys.push(v);
+  let started = false, reachedLower = false;
+  if (edc[0] >= hiDb) {
+    for (let i = 0; i < edc.length; i++) {
+      const v = edc[i];
+      if (!Number.isFinite(v)) break;
+      if (!started && v <= hiDb) started = true;
+      if (!started) continue;
+      if (v >= loDb) {
+        xs.push(i / sr);
+        ys.push(v);
+      }
+      if (v <= loDb) {
+        reachedLower = true;
+        break;
+      }
     }
   }
-  if (xs.length < 2) return { t60: NaN, slope: NaN, r2: 0, points: xs.length };
+  if (!reachedLower || xs.length < 2) return { t60: NaN, slope: NaN, r2: 0, points: xs.length };
   let sx = 0, sy = 0, sxx = 0, sxy = 0;
   for (let i = 0; i < xs.length; i++) {
     sx += xs[i]; sy += ys[i]; sxx += xs[i] * xs[i]; sxy += xs[i] * ys[i];

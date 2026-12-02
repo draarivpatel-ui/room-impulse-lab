@@ -59,6 +59,8 @@ export function reportBody(sim) {
     },
     ansiS1260: {
       standard: ansi.standard || 'ANSI S12.60',
+      basis: ansi.basis,
+      scope: ansi.scope,
       limitS: ansi.limit,
       verdict: ansi.verdict,
       worstBandHz: ansi.worstBand,
@@ -68,7 +70,11 @@ export function reportBody(sim) {
         panelCount: ansi.treatment.panelCount,
         panelAreaM2: ansi.treatment.panelAreaM2,
         areaNeededM2: num(ansi.treatment.areaNeededM2, 3),
-        deficitSabines: num(ansi.treatment.deficitSabines, 3)
+        deficitSabines: num(ansi.treatment.deficitSabines, 3),
+        basis: ansi.treatment.basis,
+        panelCoverageM2: num(ansi.treatment.panelCoverageM2, 3),
+        ceilingAreaM2: num(ansi.treatment.ceilingAreaM2, 3),
+        exceedsCeilingArea: ansi.treatment.exceedsCeilingArea
       } : null
     },
     clarity: {
@@ -84,7 +90,8 @@ export function reportBody(sim) {
         d50: num(b.d50, 4),
         edtS: num(b.edt),
         t20S: num(b.t20),
-        t30S: num(b.t30)
+        t30S: num(b.t30),
+        decayMayBeTruncated: b.decayMayBeTruncated
       }))
     },
     bands: rt60Rows(sum, sim.measured),
@@ -131,7 +138,8 @@ export function clarityRows(clarity) {
     d50: num(b.d50, 4),
     edt_s: num(b.edt, 4),
     t20_s: num(b.t20, 4),
-    t30_s: num(b.t30, 4)
+    t30_s: num(b.t30, 4),
+    decay_may_be_truncated: b.decayMayBeTruncated
   }));
 }
 
@@ -142,10 +150,16 @@ export function ansiRows(ansi) {
     standard: ansi.standard || 'ANSI S12.60',
     limit_s: num(ansi.limit, 2),
     verdict: ansi.verdict || '',
+    basis: ansi.basis,
+    scope: ansi.scope,
     worst_band_hz: ansi.worstBand || '',
     worst_t60_s: num(ansi.worstT60, 4),
-    panel_count: ansi.treatment ? ansi.treatment.panelCount : '',
-    panel_material: ansi.treatment ? ansi.treatment.material : ''
+    panel_count: ansi.treatment?.panelCount,
+    panel_material: ansi.treatment?.material,
+    treatment_basis: ansi.treatment?.basis,
+    panel_coverage_m2: num(ansi.treatment?.panelCoverageM2, 3),
+    ceiling_area_m2: num(ansi.treatment?.ceilingAreaM2, 3),
+    exceeds_ceiling_area: ansi.treatment?.exceedsCeilingArea
   }];
 }
 

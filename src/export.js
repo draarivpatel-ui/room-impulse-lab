@@ -71,7 +71,8 @@ export function rt60Rows(summary, measured) {
     sabine_s: round(b.sabineClamped, 4),
     eyring_s: round(b.eyringClamped, 4),
     millington_s: round(b.millingtonClamped, 4),
-    measured_t30_s: measuredT30(measured, b.band)
+    measured_t30_s: measuredT30(measured, b.band),
+    decay_may_be_truncated: measured?.[b.band]?.decayMayBeTruncated ?? ''
   }));
 }
 

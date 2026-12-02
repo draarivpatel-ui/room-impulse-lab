@@ -1,5 +1,5 @@
 /* ISO 3382 speech and music clarity metrics plus the ANSI S12.60 classroom
- * compliance check. Pure ES module, zero dependencies, deterministic.
+ * RT screen. Pure ES module, zero dependencies, deterministic.
  *
  * Early-to-late energy ratios measured on an impulse response:
  *   C50  = 10 log10( E(0..50 ms) / E(50 ms..end) )   speech clarity, dB
@@ -15,13 +15,14 @@ import {
 } from './acoustics.js';
 import { schroeder, fitDecay, applyBandpass, bandpassBiquad, BAND_Q, BAND_STAGES } from './ir.js';
 
-/** Energy split of an impulse response at a boundary time in milliseconds. */
-export function energySplit(ir, sampleRate, ms) {
+/** Split at a time in milliseconds after the possibly fractional direct sample. */
+export function energySplit(ir, sampleRate, ms, directSample = 0) {
   const sr = Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 44100;
   const n = ir ? ir.length : 0;
-  const idx = Math.max(0, Math.min(n, Math.round((ms / 1000) * sr)));
+  const start = Math.max(0, Math.floor(directSample));
+  const idx = Math.max(0, Math.min(n, Math.round(directSample + (ms / 1000) * sr)));
   let early = 0, late = 0;
-  for (let i = 0; i < n; i++) {
+  for (let i = start; i < n; i++) {
     const e = ir[i] * ir[i];
     if (i < idx) early += e; else late += e;
   }
@@ -32,8 +33,8 @@ export function energySplit(ir, sampleRate, ms) {
  * Clarity index in dB: 10 log10(early/late). A signal with no late energy is
  * perfectly clear (+Infinity); with no early energy the metric is -Infinity.
  */
-export function clarityDb(ir, sampleRate, ms) {
-  const { early, late } = energySplit(ir, sampleRate, ms);
+export function clarityDb(ir, sampleRate, ms, directSample = 0) {
+  const { early, late } = energySplit(ir, sampleRate, ms, directSample);
   if (!(early > 0) && !(late > 0)) return NaN; // silence: undefined
   if (!(late > 0)) return Infinity;
   if (!(early > 0)) return -Infinity;
@@ -41,14 +42,14 @@ export function clarityDb(ir, sampleRate, ms) {
 }
 
 /** C50, the speech clarity index (ISO 3382-1). */
-export function c50(ir, sampleRate) { return clarityDb(ir, sampleRate, 50); }
+export function c50(ir, sampleRate, directSample = 0) { return clarityDb(ir, sampleRate, 50, directSample); }
 
 /** C80, the music clarity index (ISO 3382-1). */
-export function c80(ir, sampleRate) { return clarityDb(ir, sampleRate, 80); }
+export function c80(ir, sampleRate, directSample = 0) { return clarityDb(ir, sampleRate, 80, directSample); }
 
 /** D50 ("definition"): early energy fraction within 0..50 ms, range 0..1. */
-export function d50(ir, sampleRate) {
-  const { early, late } = energySplit(ir, sampleRate, 50);
+export function d50(ir, sampleRate, directSample = 0) {
+  const { early, late } = energySplit(ir, sampleRate, 50, directSample);
   const total = early + late;
   return total > 0 ? early / total : NaN;
 }
@@ -72,13 +73,13 @@ export function clarityRating(c50Db) {
  * uses, then C50, C80, D50 and the EDT/T20/T30 Schroeder fits are measured.
  * Broadband (unfiltered) metrics ride along as `broadband`.
  */
-export function clarityTable(ir, sampleRate) {
+export function clarityTable(ir, sampleRate, directSample = 0) {
   const sr = Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 44100;
   const edc = schroeder(ir);
   const broadband = {
-    c50: c50(ir, sr),
-    c80: c80(ir, sr),
-    d50: d50(ir, sr),
+    c50: c50(ir, sr, directSample),
+    c80: c80(ir, sr, directSample),
+    d50: d50(ir, sr, directSample),
     edt: fitDecay(edc, sr, 0, -10).t60,
     t20: fitDecay(edc, sr, -5, -25).t60,
     t30: fitDecay(edc, sr, -5, -35).t60
@@ -92,9 +93,9 @@ export function clarityTable(ir, sampleRate) {
     return {
       band: b,
       frequency: f,
-      c50: c50(shaped, sr),
-      c80: c80(shaped, sr),
-      d50: d50(shaped, sr),
+      c50: c50(shaped, sr, directSample),
+      c80: c80(shaped, sr, directSample),
+      d50: d50(shaped, sr, directSample),
       edt: Number.isFinite(edt.t60) ? Math.min(edt.t60, 30) : NaN,
       t20: Number.isFinite(t20.t60) ? Math.min(t20.t60, 30) : NaN,
       t30: Number.isFinite(t30.t60) ? Math.min(t30.t60, 30) : NaN
@@ -103,7 +104,7 @@ export function clarityTable(ir, sampleRate) {
   return { broadband, bands };
 }
 
-/* ---------------- ANSI S12.60 classroom compliance ----------------
+/* ---------------- ANSI S12.60 classroom RT thresholds ----------------
  * ANSI/ASA S12.60 limits reverberation time in unoccupied classrooms to
  *   0.6 s for rooms up to 283 m3 (10,000 ft3)
  *   0.7 s for rooms from 283 to 566 m3 (20,000 ft3)
@@ -121,11 +122,8 @@ export function ansiVolumeLimit(volumeM3) {
 }
 
 /**
- * Evaluate the room against ANSI S12.60 using a chosen per-band T60 getter
- * (defaults to the Eyring prediction). Returns
- *   { standard, limit, verdict, worstBand, worstT60, bands, treatment }.
- * verdict: 'PASS' | 'FAIL' | 'SCOPE'. `treatment` is a panel recommendation
- * for a FAIL room, null otherwise.
+ * Compare caller-supplied per-band T60 values with ANSI S12.60 thresholds.
+ * verdict: 'PASS' | 'FAIL' | 'SCOPE'. `treatment` is a preliminary estimate.
  */
 export function ansiClassroom(dims, materials, getT60, panelMaterialId = 'acoustictile') {
   const v = roomVolume(dims);
@@ -183,7 +181,13 @@ export function treatmentFor(dims, materials, limitT60, band = 3, panelMaterialI
   const alpha = Math.max(0.01, mat.alpha[band] ?? 0.5);
   const areaNeeded = deficit / alpha;
   const panels = Math.ceil(areaNeeded / PANEL_AREA - 1e-9);
+  const panelCoverageM2 = panels * PANEL_AREA;
+  const ceilingAreaM2 = dims.x * dims.y;
   return {
+    basis: 'Preliminary Sabine estimate assuming added absorption',
+    panelCoverageM2,
+    ceilingAreaM2,
+    exceedsCeilingArea: panelCoverageM2 > ceilingAreaM2 + 1e-9,
     band,
     frequency: OCTAVE_BANDS[band] ?? NaN,
     currentA: aNow,

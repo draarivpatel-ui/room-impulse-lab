@@ -17,6 +17,7 @@ const $ = (id) => document.getElementById(id);
 const state = { sim: null, timer: null, actx: null };
 const pct = (x) => (x * 100).toFixed(1) + '%';
 const num = (x, d = 2) => (Number.isFinite(x) ? Number(x).toFixed(d) : '--');
+const decayText = (x, flagged, unit = '') => Number.isFinite(x) ? num(x) + unit + (flagged ? '*' : '') : '--';
 const clampNum = (v, lo, hi, fallback) => {
   const n = Number(v);
   return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
@@ -144,7 +145,8 @@ function renderAll(sim) {
   const b1k = sim.summary.bands[3];
   $('card-eyring1k').textContent = num(b1k.eyringClamped) + ' s';
   $('card-sabine1k').textContent = num(b1k.sabineClamped) + ' s';
-  $('card-measured1k').textContent = num(sim.measured[3].t30) + ' s';
+  const measured1k = sim.measured[3];
+  $('card-measured1k').textContent = decayText(measured1k.t30, measured1k.decayMayBeTruncated, ' s');
   $('card-paths').textContent = String(sim.stats.imageCount);
   $('card-mfp').textContent = num(sim.summary.meanFreePath) + ' m';
   $('card-volume').textContent = num(sim.summary.volume) + ' m3';
@@ -163,8 +165,11 @@ function renderAll(sim) {
   const alpha = materialById(sim.config.materials.floor).alpha[3];
   $('status-line').textContent =
     'Room ' + num(sim.config.dims.x, 1) + ' x ' + num(sim.config.dims.y, 1) + ' x ' + num(sim.config.dims.z, 1) +
-    ' m. Eyring T60 at 1 kHz ' + num(b1k.eyringClamped) + ' s, measured T30 ' + num(sim.measured[3].t30) +
-    ' s (R2 ' + num(sim.measured[3].r2, 3) + '). Floor alpha ' + pct(alpha) + ' at 1 kHz.';
+    ' m. Eyring T60 at 1 kHz ' + num(b1k.eyringClamped) + ' s, simulated IR T30 ' +
+    decayText(measured1k.t30, measured1k.decayMayBeTruncated, ' s') +
+    (Number.isFinite(measured1k.t30) ? ' (R2 ' + num(measured1k.r2, 3) + ')' : '') +
+    '. Floor alpha ' + pct(alpha) + ' at 1 kHz.' +
+    (sim.broadband.decayMayBeTruncated ? ' * Short impulse response may bias decay fits. Increase IR duration.' : '');
 }
 
 function renderTable(sim) {
@@ -179,7 +184,7 @@ function renderTable(sim) {
       num(b.sabineClamped),
       num(b.eyringClamped),
       num(b.millingtonClamped),
-      num(sim.measured[i].t30)
+      decayText(sim.measured[i].t30, sim.measured[i].decayMayBeTruncated)
     ];
     for (const [j, v] of cells.entries()) {
       const td = j === 0 ? document.createElement('th') : document.createElement('td');
@@ -219,8 +224,9 @@ function renderPaths(sim) {
 function renderCharts(sim) {
   drawPlan($('plan-canvas'), sim.config, sim.paths);
   drawWaveform($('wave-canvas'), sim.playback, sim.sampleRate);
-  drawDecay($('decay-canvas'), sim.broadband.edc, sim.broadband.t30Fit, sim.sampleRate, [
-    { t: 0.05, label: 'C50' }, { t: 0.08, label: 'C80' }
+  const fit = { ...sim.broadband.t30Fit, decayMayBeTruncated: sim.broadband.decayMayBeTruncated };
+  drawDecay($('decay-canvas'), sim.broadband.edc, fit, sim.sampleRate, [
+    { t: sim.direct.delay + 0.05, label: 'C50' }, { t: sim.direct.delay + 0.08, label: 'C80' }
   ]);
   drawBands($('bands-canvas'), sim.summary, sim.measured);
 }
@@ -237,7 +243,7 @@ function renderClarity(sim) {
   $('card-c50').textContent = dbText(c.c50);
   $('card-c80').textContent = dbText(c.c80);
   $('card-d50').textContent = Number.isFinite(c.d50) ? (c.d50 * 100).toFixed(1) + '%' : '--';
-  $('card-edt').textContent = num(sim.broadband.edt) + ' s';
+  $('card-edt').textContent = decayText(sim.broadband.edt, sim.broadband.decayMayBeTruncated, ' s');
   $('card-c50-rate').textContent = Number.isFinite(c.c50) ? clarityRating(c.c50).label : '--';
 
   const tbody = $('clarity-body');
@@ -248,7 +254,7 @@ function renderClarity(sim) {
       b.frequency >= 1000 ? (b.frequency / 1000) + ' kHz' : b.frequency + ' Hz',
       dbText(b.c50), dbText(b.c80),
       Number.isFinite(b.d50) ? (b.d50 * 100).toFixed(1) + '%' : '--',
-      num(b.edt), num(b.t20), num(b.t30)
+      decayText(b.edt, b.decayMayBeTruncated), decayText(b.t20, b.decayMayBeTruncated), decayText(b.t30, b.decayMayBeTruncated)
     ];
     for (const [j, v] of cells.entries()) {
       const td = j === 0 ? document.createElement('th') : document.createElement('td');
@@ -260,7 +266,6 @@ function renderClarity(sim) {
   }
 }
 
-/* ANSI S12.60 badge and the live treatment recommendation. */
 function renderAnsi(sim) {
   const a = sim.ansi;
   const card = $('ansi-card');
@@ -269,20 +274,19 @@ function renderAnsi(sim) {
   $('ansi-badge').textContent = a.verdict;
   $('ansi-detail').textContent = a.verdict === 'SCOPE'
     ? 'classroom scope ends at 566 m3'
-    : 'limit ' + num(a.limit, 1) + ' s, 500 to 2000 Hz';
+    : 'ANSI S12.60 RT limit ' + num(a.limit, 1) + ' s, 500 to 2000 Hz';
   const tr = a.treatment;
-  if (a.verdict === 'PASS') {
-    $('ansi-note').textContent =
-      'Worst band ' + (a.worstBand || '?') + ' Hz decays in ' + num(a.worstT60) +
-      ' s, inside the ' + num(a.limit, 1) + ' s classroom limit.';
-  } else if (a.verdict === 'FAIL' && tr) {
-    $('ansi-note').textContent =
-      'Add ' + tr.panelCount + ' x ' + tr.panelAreaM2 + ' m2 ' + tr.material +
-      ' panels (' + num(tr.areaNeededM2, 1) + ' m2 total) to reach ' + num(a.limit, 1) +
-      ' s at ' + tr.frequency + ' Hz.';
-  } else {
-    $('ansi-note').textContent = 'Above the S12.60 classroom volume scope.';
+  let note = a.verdict === 'SCOPE'
+    ? 'Above the classroom volume scope.'
+    : 'Longest modeled RT60 is ' + num(a.worstT60) + ' s at ' + a.worstBand + ' Hz.';
+  if (tr) {
+    note += ' Preliminary Sabine estimate for added absorption at ' + tr.frequency + ' Hz: ' +
+      tr.panelCount + ' ' + tr.material + ' panels would cover ' + num(tr.panelCoverageM2, 1) + ' m2.';
+    if (tr.exceedsCeilingArea) {
+      note += ' This exceeds the ' + num(tr.ceilingAreaM2, 1) + ' m2 ceiling area and cannot fit on the ceiling.';
+    }
   }
+  $('ansi-note').textContent = a.scope + '. ' + note;
 }
 
 /* The interactive ray-bounce plan: drag moves the real controls. */
@@ -473,8 +477,7 @@ function wire() {
   });
   $('export-rt60').addEventListener('click', () => {
     if (!state.sim) return;
-    const measured = state.sim.measured.map((m) => m.t30);
-    download('room-rt60.csv', toCsv(rt60Rows(state.sim.summary, measured)), 'text/csv');
+    download('room-rt60.csv', toCsv(rt60Rows(state.sim.summary, state.sim.measured)), 'text/csv');
     toast('RT60 table exported.');
   });
   $('export-paths').addEventListener('click', () => {
@@ -487,7 +490,7 @@ function wire() {
     download('room-model.json', exportJson({
       config: state.sim.config,
       summary: state.sim.summary,
-      measured: state.sim.measured.map((m) => m.t30),
+      measured: state.sim.measured,
       paths: state.sim.paths,
       meta: { pathCount: state.sim.stats.pathCount }
     }), 'application/json');
@@ -501,7 +504,7 @@ function wire() {
   $('export-ansi').addEventListener('click', () => {
     if (!state.sim) return;
     download('room-ansi.csv', toCsv(ansiRows(state.sim.ansi)), 'text/csv');
-    toast('ANSI S12.60 verdict exported.');
+    toast('Classroom RT screen exported.');
   });
   $('export-report').addEventListener('click', () => {
     if (!state.sim) return;

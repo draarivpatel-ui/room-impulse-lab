@@ -157,7 +157,7 @@
         <div class="metric-card">
           <span class="metric-label">C80 music clarity</span>
           <strong class="metric-value" id="card-c80">--</strong>
-          <span class="metric-foot">early to late energy at 80 ms</span>
+          <span class="metric-foot">split 80 ms after direct arrival</span>
         </div>
         <div class="metric-card">
           <span class="metric-label">D50 definition</span>
@@ -170,7 +170,7 @@
           <span class="metric-foot">early decay time, 0 to -10 dB fit</span>
         </div>
         <div class="metric-card ansi-card" id="ansi-card">
-          <span class="metric-label">ANSI S12.60 classroom</span>
+          <span class="metric-label">Eyring classroom RT screen</span>
           <strong class="metric-value ansi-badge" id="ansi-badge">--</strong>
           <span class="metric-foot" id="ansi-detail">--</span>
         </div>
@@ -311,7 +311,7 @@
         </article>
         <article class="method-card">
           <h3>Decay analysis</h3>
-          <p>Schroeder backward integration turns the impulse response into an energy decay curve. EDT fits 0 to -10 dB, T20 fits -5 to -25, T30 fits -5 to -35 and extrapolates to 60 dB.</p>
+          <p>Schroeder backward integration turns the impulse response into an energy decay curve. EDT fits 0 to -10 dB, T20 fits -5 to -25, and T30 fits -5 to -35. Each fit needs its full range. A short response can steepen the curve artificially.</p>
         </article>
         <article class="method-card">
           <h3>Limits</h3>
@@ -336,7 +336,7 @@
       <button id="export-rt60" class="button ghost small" type="button">Export RT60 CSV</button>
       <button id="export-clarity" class="button ghost small" type="button">Export clarity CSV</button>
       <button id="export-paths" class="button ghost small" type="button">Export paths CSV</button>
-      <button id="export-ansi" class="button ghost small" type="button">Export ANSI CSV</button>
+      <button id="export-ansi" class="button ghost small" type="button">Export classroom RT screen CSV</button>
       <button id="export-json" class="button ghost small" type="button">Export JSON</button>
       <button id="export-report" class="button ghost small" type="button">Export report</button>
     </div>

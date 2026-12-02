@@ -170,13 +170,27 @@ test('schroeder floors at -300 dB instead of -Infinity where energy ends', () =>
 });
 
 test('fitDecay recovers an exact exponential line', () => {
-  const n = SR;
+  const n = 2 * SR;
   const edc = new Float64Array(n);
   for (let i = 0; i < n; i++) edc[i] = -20 * (i / SR);
   const fit = fitDecay(edc, SR, -5, -25);
   close(fit.slope, -20, 1e-6);
   close(fit.t60, 3, 1e-4); // -60 / -20
   assert.ok(fit.r2 > 0.999999);
+});
+
+test('fitDecay rejects a partial T30 window even for an exact line', () => {
+  const edc = Float64Array.from({ length: 21 }, (_, i) => -i);
+  const fit = fitDecay(edc, 1000, -5, -35);
+  assert.equal(fit.points, 16);
+  assert.ok(Number.isNaN(fit.t60));
+  assert.equal(fit.r2, 0);
+});
+
+test('fitDecay accepts an exact endpoint but rejects a missing upper bound', () => {
+  const edc = Float64Array.from({ length: 36 }, (_, i) => -i);
+  close(fitDecay(edc, 1000, -5, -35).t60, 0.06);
+  assert.ok(Number.isNaN(fitDecay(edc.subarray(6), 1000, -5, -35).t60));
 });
 
 test('fitDecay returns an effectively infinite t60 for a flat curve', () => {

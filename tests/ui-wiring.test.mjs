@@ -90,6 +90,11 @@ test('no inline styles ship in the markup', () => {
   assert.ok(!/style="/.test(HTML), 'inline style attribute found');
 });
 
+test('classroom badge and export controls identify an Eyring RT screen', () => {
+  assert.match(HTML, /Eyring classroom RT screen/);
+  assert.match(HTML, /id="export-ansi"[^>]*>Export classroom RT screen CSV/);
+});
+
 test('meta description is present and honest', () => {
   const m = HTML.match(/<meta name="description" content="([^"]+)"/);
   assert.ok(m && m[1].length > 40, 'description missing');

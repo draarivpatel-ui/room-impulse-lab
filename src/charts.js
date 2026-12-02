@@ -224,7 +224,7 @@ export function drawDecay(canvas, edc, fit, sampleRate, markers) {
     ctx.font = font12();
     ctx.textAlign = 'right';
     ctx.textBaseline = 'top';
-    ctx.fillText('T30 ' + (-60 / fit.slope).toFixed(2) + ' s', m.l + pw - 4, m.t + 6);
+    ctx.fillText('T30 ' + (-60 / fit.slope).toFixed(2) + ' s' + (fit.decayMayBeTruncated ? '*' : ''), m.l + pw - 4, m.t + 6);
   }
 
   // Clarity split times (50 ms, 80 ms) as dotted verticals.
@@ -257,7 +257,8 @@ export function drawBands(canvas, summary, measured) {
   const bands = (summary && summary.bands) || [];
   if (!bands.length) return;
 
-  const legend = [[p.accent, 'Sabine'], [p.clay, 'Eyring'], [p.teal, 'Measured T30']];
+  const t30Label = measured?.some((b) => b.decayMayBeTruncated) ? 'Measured T30*' : 'Measured T30';
+  const legend = [[p.accent, 'Sabine'], [p.clay, 'Eyring'], [p.teal, t30Label]];
   ctx.font = font10();
   let lx = 44, ly = 13, legendBottom = ly + 7;
   const items = [];

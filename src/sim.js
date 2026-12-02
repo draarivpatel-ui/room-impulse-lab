@@ -37,6 +37,8 @@ export function simulate(cfg = {}) {
   const direct = directPath(config);
   const { ir, sampleRate, tailGain } = synthesizeIR(config);
   const { samples: playback, gain: normGain } = normalizePeak(ir, 0.98);
+  const directSample = direct.delay * sampleRate;
+  const postArrivalDuration = (ir.length - directSample) / sampleRate;
 
   // Measured per-band T30 on the synthesized IR, the same workflow a real
   // measurement chain uses: cascaded octave-band filter, Schroeder curve,
@@ -49,14 +51,22 @@ export function simulate(cfg = {}) {
     return {
       band: b, frequency: f,
       t30: Number.isFinite(fit.t60) ? Math.min(fit.t60, 30) : NaN,
-      r2: fit.r2, slope: fit.slope
+      r2: fit.r2, slope: fit.slope,
+      // Allow 10 dB of modeled decay beyond the -35 dB T30 endpoint.
+      decayMayBeTruncated: postArrivalDuration < (45 / 60) * summary.bands[b].eyring
     };
   });
-  const broadband = estimateRT60(ir, sampleRate);
-  const clarity = clarityTable(ir, sampleRate);
-  // ANSI S12.60 judges the modeled (Eyring) reverberation time: deterministic
-  // and independent of the seeded stochastic tail.
-  const ansi = ansiClassroom(config.dims, config.materials, (b) => summary.bands[b].eyring);
+  const broadband = {
+    ...estimateRT60(ir, sampleRate),
+    decayMayBeTruncated: measured.some((b) => b.decayMayBeTruncated)
+  };
+  const clarity = clarityTable(ir, sampleRate, directSample);
+  for (const band of clarity.bands) band.decayMayBeTruncated = measured[band.band].decayMayBeTruncated;
+  const ansi = {
+    ...ansiClassroom(config.dims, config.materials, (b) => summary.bands[b].eyring),
+    basis: 'Eyring',
+    scope: 'RT screen only; not a compliance determination'
+  };
 
   return {
     ok: true,
