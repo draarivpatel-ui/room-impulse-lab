@@ -47,7 +47,7 @@ export function simulate(cfg = {}) {
   const measured = OCTAVE_BANDS.map((f, b) => {
     const shaped = applyBandpass(bandpassBiquad(f, BAND_Q, sampleRate), ir, BAND_STAGES);
     const edc = schroeder(shaped);
-    const fit = fitDecay(edc, sampleRate, -5, -35);
+    const fit = fitDecay(edc, sampleRate, -5, -35, directSample);
     return {
       band: b, frequency: f,
       t30: Number.isFinite(fit.t60) ? Math.min(fit.t60, 30) : NaN,
@@ -57,7 +57,7 @@ export function simulate(cfg = {}) {
     };
   });
   const broadband = {
-    ...estimateRT60(ir, sampleRate),
+    ...estimateRT60(ir, sampleRate, directSample),
     decayMayBeTruncated: measured.some((b) => b.decayMayBeTruncated)
   };
   const clarity = clarityTable(ir, sampleRate, directSample);

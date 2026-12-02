@@ -80,16 +80,16 @@ export function clarityTable(ir, sampleRate, directSample = 0) {
     c50: c50(ir, sr, directSample),
     c80: c80(ir, sr, directSample),
     d50: d50(ir, sr, directSample),
-    edt: fitDecay(edc, sr, 0, -10).t60,
-    t20: fitDecay(edc, sr, -5, -25).t60,
-    t30: fitDecay(edc, sr, -5, -35).t60
+    edt: fitDecay(edc, sr, 0, -10, directSample).t60,
+    t20: fitDecay(edc, sr, -5, -25, directSample).t60,
+    t30: fitDecay(edc, sr, -5, -35, directSample).t60
   };
   const bands = OCTAVE_BANDS.map((f, b) => {
     const shaped = applyBandpass(bandpassBiquad(f, BAND_Q, sr), ir, BAND_STAGES);
     const edc = schroeder(shaped);
-    const edt = fitDecay(edc, sr, 0, -10);
-    const t20 = fitDecay(edc, sr, -5, -25);
-    const t30 = fitDecay(edc, sr, -5, -35);
+    const edt = fitDecay(edc, sr, 0, -10, directSample);
+    const t20 = fitDecay(edc, sr, -5, -25, directSample);
+    const t30 = fitDecay(edc, sr, -5, -35, directSample);
     return {
       band: b,
       frequency: f,

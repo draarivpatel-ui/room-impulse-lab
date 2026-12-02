@@ -193,6 +193,24 @@ test('fitDecay accepts an exact endpoint but rejects a missing upper bound', () 
   assert.ok(Number.isNaN(fitDecay(edc.subarray(6), 1000, -5, -35).t60));
 });
 
+test('fitDecay measures EDT from the direct arrival, not propagation silence', () => {
+  const sr = 1000;
+  const t60 = 0.6;
+  const sigma = 6.907755278982137 / t60;
+  const delay = 120;
+  const make = (onset, length = 1000) => {
+    const sig = new Float64Array(length);
+    for (let i = onset; i < sig.length; i++) sig[i] = Math.exp(-sigma * ((i - onset) / sr));
+    return sig;
+  };
+  const immediate = fitDecay(schroeder(make(0, 880)), sr, 0, -10, 0).t60;
+  const delayed = fitDecay(schroeder(make(delay)), sr, 0, -10, delay).t60;
+  close(delayed, immediate, 1e-9);
+  close(delayed, t60, 0.02);
+  const onsetEstimate = estimateRT60(make(delay), sr, delay);
+  close(onsetEstimate.edt, t60, 0.02);
+});
+
 test('fitDecay returns an effectively infinite t60 for a flat curve', () => {
   const edc = new Float64Array(100).fill(-10);
   const fit = fitDecay(edc, SR, 0, -10);

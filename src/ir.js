@@ -212,19 +212,21 @@ export function schroeder(samples) {
  * Least-squares slope fit of the decay curve between two dB levels.
  * Returns { t60, slope (dB/s), r2, points } where t60 = -60/slope.
  */
-export function fitDecay(edc, sampleRate, hiDb = -5, loDb = -35) {
+export function fitDecay(edc, sampleRate, hiDb = -5, loDb = -35, startIndex = 0) {
   const sr = Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 44100;
+  const n = edc ? edc.length : 0;
+  const start = Number.isFinite(startIndex) ? Math.max(0, Math.min(n, Math.floor(startIndex))) : 0;
   const xs = [];
   const ys = [];
   let started = false, reachedLower = false;
-  if (edc[0] >= hiDb) {
-    for (let i = 0; i < edc.length; i++) {
+  if (edc[start] >= hiDb) {
+    for (let i = start; i < n; i++) {
       const v = edc[i];
       if (!Number.isFinite(v)) break;
       if (!started && v <= hiDb) started = true;
       if (!started) continue;
       if (v >= loDb) {
-        xs.push(i / sr);
+        xs.push((i - start) / sr);
         ys.push(v);
       }
       if (v <= loDb) {
@@ -260,11 +262,11 @@ export function fitDecay(edc, sampleRate, hiDb = -5, loDb = -35) {
  * (-60/slope), which is exactly what the classic multipliers (x6, x3, x2)
  * compute from raw segment spans. All values in seconds.
  */
-export function estimateRT60(samples, sampleRate) {
+export function estimateRT60(samples, sampleRate, startSample = 0) {
   const edc = schroeder(samples);
-  const edt = fitDecay(edc, sampleRate, 0, -10);
-  const t20 = fitDecay(edc, sampleRate, -5, -25);
-  const t30 = fitDecay(edc, sampleRate, -5, -35);
+  const edt = fitDecay(edc, sampleRate, 0, -10, startSample);
+  const t20 = fitDecay(edc, sampleRate, -5, -25, startSample);
+  const t30 = fitDecay(edc, sampleRate, -5, -35, startSample);
   return {
     edc,
     edt: edt.t60,
