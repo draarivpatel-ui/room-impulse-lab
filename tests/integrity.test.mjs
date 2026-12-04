@@ -65,7 +65,9 @@ test('no external network references exist in shipped files', () => {
       .replace(/xmlns=['"]https?:\/\/www\.w3\.org\/2000\/svg['"]/g, 'xmlns=""')
       .replace(/https?:\/\/localhost[^\s'"`)\\]*/g, '')
       .replace(/https?:\/\/127\.0\.0\.1[^\s'"`)\\]*/g, '')
-      .replace(/https:\/\/github\.com\/draarivpatel-ui\/room-impulse-lab\/security\/advisories\/new/g, '');
+      .replace(/https:\/\/github\.com\/draarivpatel-ui\/room-impulse-lab\/security\/advisories\/new/g, '')
+      .replace(/https:\/\/aariv\.xyz\/room-impulse-lab\/docs\/og-preview\.png/g, '')
+      .replace(/https:\/\/aariv\.xyz\/room-impulse-lab\/(?=["'\s<)])/g, '');
     assert.ok(!/https?:\/\//.test(noXmlns), 'url in ' + p);
   }
 });
