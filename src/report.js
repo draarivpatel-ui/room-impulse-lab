@@ -50,7 +50,8 @@ export function reportBody(sim) {
       maxOrder: cfg.maxOrder,
       seed: cfg.seed,
       sampleRate: cfg.sampleRate,
-      duration: cfg.duration
+      duration: cfg.duration,
+      panels: cfg.panels
     },
     room: {
       volume: sum.volume,
@@ -68,6 +69,7 @@ export function reportBody(sim) {
       treatment: ansi.treatment ? {
         material: ansi.treatment.material,
         panelCount: ansi.treatment.panelCount,
+        panelsApplied: ansi.treatment.panelsApplied,
         panelAreaM2: ansi.treatment.panelAreaM2,
         areaNeededM2: num(ansi.treatment.areaNeededM2, 3),
         deficitSabines: num(ansi.treatment.deficitSabines, 3),
@@ -155,6 +157,7 @@ export function ansiRows(ansi) {
     worst_band_hz: ansi.worstBand || '',
     worst_t60_s: num(ansi.worstT60, 4),
     panel_count: ansi.treatment?.panelCount,
+    panels_applied: ansi.treatment?.panelsApplied,
     panel_material: ansi.treatment?.material,
     treatment_basis: ansi.treatment?.basis,
     panel_coverage_m2: num(ansi.treatment?.panelCoverageM2, 3),

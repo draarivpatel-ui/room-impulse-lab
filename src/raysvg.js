@@ -15,6 +15,13 @@ const WALL_EDGES = [
   { id: 'yMin', edge: 'top' }, { id: 'yMax', edge: 'bottom' }
 ];
 
+/* Short names keep the wall labels inside the drawing. The full names are
+ * in the material controls. */
+const SHORT_LABEL = {
+  concrete: 'Concrete', brick: 'Brick', gypsum: 'Gypsum', glass: 'Glass', wood: 'Wood',
+  carpet: 'Carpet', curtain: 'Curtain', acoustictile: 'Acoustic tile', audience: 'Seating'
+};
+
 function el(svg, tag, attrs) {
   const node = document.createElementNS(svg.namespaceURI, tag);
   for (const [k, v] of Object.entries(attrs || {})) node.setAttribute(k, String(v));
@@ -32,7 +39,8 @@ export function renderRayPlan(svg, config, paths, opts = {}) {
   svg.replaceChildren();
   svg.setAttribute('viewBox', '0 0 ' + VB_W + ' ' + VB_H);
 
-  const m = { l: 40, r: 18, t: 20, b: 34 };
+  // Side margins leave room for the wall labels beside the room.
+  const m = { l: 72, r: 72, t: 20, b: 34 };
   const pw = Math.max(60, VB_W - m.l - m.r);
   const ph = Math.max(60, VB_H - m.t - m.b);
   const scale = Math.min(pw / dims.x, ph / dims.y);
@@ -56,6 +64,10 @@ export function renderRayPlan(svg, config, paths, opts = {}) {
   }
   svg.append(ticks);
 
+  // Room frame first, so its fill can never paint over the rays.
+  const room = el(svg, 'rect', { x: ox, y: oy, width: dims.x * scale, height: dims.y * scale, class: 'ray-room' });
+  svg.append(room);
+
   // Bounce paths, deepest order first so the direct ray sits on top.
   const plans = planPaths(dims, source, listener, paths, 2);
   const groupOrder = { 2: 'ray-path ray-order2', 1: 'ray-path ray-order1', 0: 'ray-path ray-direct' };
@@ -78,9 +90,7 @@ export function renderRayPlan(svg, config, paths, opts = {}) {
     svg.append(g);
   }
 
-  // Room frame and per-edge material labels.
-  const room = el(svg, 'rect', { x: ox, y: oy, width: dims.x * scale, height: dims.y * scale, class: 'ray-room' });
-  svg.append(room);
+  // Per-edge material labels.
   const labelPos = {
     xMin: { x: ox - 4, y: oy + dims.y * scale / 2, anchor: 'end' },
     xMax: { x: ox + dims.x * scale + 4, y: oy + dims.y * scale / 2, anchor: 'start' },
@@ -91,19 +101,20 @@ export function renderRayPlan(svg, config, paths, opts = {}) {
   for (const w of WALL_EDGES) {
     const p = labelPos[w.id];
     const t = el(svg, 'text', { x: p.x, y: p.y, 'text-anchor': p.anchor, class: 'ray-wall-label' });
-    t.textContent = materialById(mats[w.id]).label;
+    t.textContent = SHORT_LABEL[mats[w.id]] || materialById(mats[w.id]).label;
     svg.append(t);
   }
 
-  // Legend.
+  // Legend, stacked in the right margin below the wall label.
   const legend = el(svg, 'g', { class: 'ray-legend' });
   const items = [
     ['ray-direct', 'direct'], ['ray-order1', '1st order'], ['ray-order2', '2nd order']
   ];
+  const lx = ox + dims.x * scale + 4;
   items.forEach(([cls, label], i) => {
-    const y = m.t + 4 + i * 15;
-    legend.append(el(svg, 'line', { x1: VB_W - m.r - 78, y1: y - 4, x2: VB_W - m.r - 62, y2: y - 4, class: 'ray-path ' + cls }));
-    const t = el(svg, 'text', { x: VB_W - m.r - 56, y, class: 'ray-legend-text' });
+    const y = oy + dims.y * scale - 30 + i * 15;
+    legend.append(el(svg, 'line', { x1: lx, y1: y - 4, x2: lx + 16, y2: y - 4, class: 'ray-path ' + cls }));
+    const t = el(svg, 'text', { x: lx + 21, y, class: 'ray-legend-text' });
     t.textContent = label;
     legend.append(t);
   });

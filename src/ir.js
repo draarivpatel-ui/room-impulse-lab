@@ -153,7 +153,7 @@ export function synthesizeIR(opts = {}) {
   const firstDelay = paths.length ? paths[0].delay : 0;
   const tail = new Float64Array(n);
   for (let b = 0; b < OCTAVE_BANDS.length; b++) {
-    const t = eyringRT60(opts.dims, opts.materials, b);
+    const t = eyringRT60(opts.dims, opts.materials, b, { panels: opts.panels });
     if (!Number.isFinite(t) || t <= 0) continue;
     const band = diffuseTail({
       sampleRate: sr, duration, t60: t, seed: seed + 101 * b,

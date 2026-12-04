@@ -2,7 +2,7 @@
  * tamper-evident hash fragment so a tuned classroom survives a reload or a
  * shared link. Pure ES module; no DOM access, works in Node tests. */
 
-import { DEFAULT_ROOM, SURFACE_IDS, MATERIALS } from './acoustics.js';
+import { DEFAULT_ROOM, SURFACE_IDS, MATERIALS, MAX_PANELS } from './acoustics.js';
 
 const TAG = 'r1';
 const MAT_IDS = new Set(MATERIALS.map((m) => m.id));
@@ -99,7 +99,8 @@ export function encodeState(cfg) {
     m: SURFACE_IDS.map((id) => (c.materials || {})[id]),
     o: c.maxOrder,
     e: c.seed,
-    u: c.duration
+    u: c.duration,
+    p: c.panels ?? 0
   };
   return TAG + '.' + b64encode(JSON.stringify(wire));
 }
@@ -137,6 +138,8 @@ export function decodeState(hash) {
     maxOrder: Math.round(clampN(wire.o, 0, 6, B.maxOrder)),
     seed: Math.max(1, Math.floor(clampN(wire.e, 1, 999999, B.seed))),
     duration: clampN(wire.u, 0.3, 4, B.duration),
+    // Bookmarks written before panels existed carry no `p` and restore none.
+    panels: Math.round(clampN(wire.p, 0, MAX_PANELS, 0)),
     sampleRate: 44100
   };
 }

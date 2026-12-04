@@ -12,6 +12,16 @@ export const SABINE_K = 0.161; // s/m, the Sabine constant at 20 C
 export const OCTAVE_BANDS = [125, 250, 500, 1000, 2000, 4000];
 export const MAX_RT60 = 30; // displayed/predicted values clamp here (s)
 
+/* Acoustic panels are added absorption: `panels` panels of PANEL_AREA square
+ * metres, each carrying the coefficients of PANEL_MATERIAL_ID. They add
+ * absorption area to the three statistical models and to the diffuse tail,
+ * the same way the air term does. Specular reflections are unchanged, because
+ * a panel is not a wall material in the image-source lattice. A room with no
+ * panels computes exactly as before this field existed. */
+export const PANEL_AREA = 1.2; // m2 per panel
+export const PANEL_MATERIAL_ID = 'acoustictile';
+export const MAX_PANELS = 500;
+
 /* Absorption coefficients per octave band for common surfaces. Values are
  * representative mid-band figures from standard tables (Kuttruff, "Room
  * Acoustics"); they are teaching values, not manufacturer data. */
@@ -65,7 +75,8 @@ export const DEFAULT_ROOM = {
   maxOrder: 3,
   seed: 7,
   sampleRate: 44100,
-  duration: 1.5
+  duration: 1.5,
+  panels: 0
 };
 
 /**
@@ -104,7 +115,8 @@ export function meanFreePath(dims) {
 
 /**
  * Equivalent absorption area A = sum_i S_i * alpha_i for one band index, plus
- * the optional air term 4 m V (see airAttenuation below). Returns sabines (m2).
+ * the optional air term 4 m V (see airAttenuation below) and the added
+ * absorption of `opts.panels` acoustic panels. Returns sabines (m2).
  */
 export function equivalentAbsorptionArea(dims, materials, band, opts = {}) {
   const areas = surfaceAreas(dims);
@@ -113,6 +125,7 @@ export function equivalentAbsorptionArea(dims, materials, band, opts = {}) {
     const mat = materialById(materials && materials[id]);
     a += areas[id] * (mat.alpha[band] ?? 0);
   }
+  a += panelAbsorptionArea(band, opts.panels);
   if (opts.air !== false) a += airAbsorptionArea(dims, band);
   return a;
 }
@@ -132,7 +145,20 @@ export function airAbsorptionArea(dims, band) {
   return 4 * airAttenuationM(band) * roomVolume(dims);
 }
 
-/** Mean absorption coefficient A_bar = A / S (no air term in A). */
+/** A whole, non-negative panel count; anything else counts as no panels. */
+function panelCount(panels) {
+  return Number.isInteger(panels) && panels > 0 ? panels : 0;
+}
+
+/** Sabines added by the acoustic panels in one band: panels x area x alpha. */
+export function panelAbsorptionArea(band, panels) {
+  const n = panelCount(panels);
+  if (!n) return 0;
+  return n * PANEL_AREA * (materialById(PANEL_MATERIAL_ID).alpha[band] ?? 0);
+}
+
+/** Mean absorption coefficient A_bar = A / S (no air term in A). Panels are
+ * not part of it: they enter the Eyring denominator as added absorption. */
 export function meanAbsorption(dims, materials, band) {
   return safeDiv(equivalentAbsorptionArea(dims, materials, band, { air: false }), totalSurfaceArea(dims), 0);
 }
@@ -150,8 +176,9 @@ export function sabineRT60(dims, materials, band, opts = {}) {
 
 /**
  * Eyring T60 = 0.161 V / (-S ln(1 - a_bar)). The air term is added to the
- * effective absorption denominator, as is standard practice. At a_bar = 1
- * (perfectly absorbing room) the result tends to 0.
+ * effective absorption denominator, as is standard practice, and so are the
+ * acoustic panels. At a_bar = 1 (perfectly absorbing room) the result tends
+ * to 0.
  */
 export function eyringRT60(dims, materials, band, opts = {}) {
   const s = totalSurfaceArea(dims);
@@ -159,6 +186,7 @@ export function eyringRT60(dims, materials, band, opts = {}) {
   let denom;
   if (aBar >= 1) denom = Infinity; // -S ln(0)
   else denom = -s * Math.log(1 - aBar);
+  denom += panelAbsorptionArea(band, opts.panels);
   if (opts.air !== false) denom += airAbsorptionArea(dims, band);
   if (!(denom > 0)) return Infinity;
   return (SABINE_K * roomVolume(dims)) / denom;
@@ -167,7 +195,7 @@ export function eyringRT60(dims, materials, band, opts = {}) {
 /**
  * Millington-Sette T60 = 0.161 V / sum_i (-S_i ln(1 - alpha_i)). Uses each
  * surface's own coefficient, so it survives a single perfectly absorbing
- * face that makes Eyring degenerate.
+ * face that makes Eyring degenerate. The panels are one more such surface.
  */
 export function millingtonRT60(dims, materials, band, opts = {}) {
   const areas = surfaceAreas(dims);
@@ -177,6 +205,11 @@ export function millingtonRT60(dims, materials, band, opts = {}) {
     const alpha = clamp(mat.alpha[band] ?? 0, 0, 1);
     if (alpha >= 1) { denom = Infinity; break; }
     denom += -areas[id] * Math.log(1 - alpha);
+  }
+  const n = panelCount(opts.panels);
+  if (n > 0 && Number.isFinite(denom)) {
+    const alpha = clamp(materialById(PANEL_MATERIAL_ID).alpha[band] ?? 0, 0, 1);
+    denom += alpha >= 1 ? Infinity : -n * PANEL_AREA * Math.log(1 - alpha);
   }
   if (opts.air !== false) denom += airAbsorptionArea(dims, band);
   if (!(denom > 0)) return Infinity;
@@ -209,8 +242,8 @@ export function distance(a, b) {
 /**
  * Fail-closed validation of a room configuration. Returns { ok, errors }.
  * Every coordinate must be finite and inside the box; dimensions must be
- * positive; every material id must exist. Nothing here silently repairs an
- * impossible room.
+ * positive; every material id must exist; the panel count must be a whole
+ * number in range. Nothing here silently repairs an impossible room.
  */
 export function validateRoom(cfg) {
   const errors = [];
@@ -240,6 +273,9 @@ export function validateRoom(cfg) {
   if (!Number.isFinite(c.duration) || c.duration <= 0 || c.duration > 8) errors.push('IR duration must be positive and no more than 8 seconds');
   if (!Number.isInteger(c.sampleRate) || c.sampleRate < 8000 || c.sampleRate > 192000) errors.push('sample rate must be an integer between 8000 and 192000');
   if (!Number.isInteger(c.seed) || c.seed < 1 || c.seed > 4294967295) errors.push('noise seed must be a positive integer');
+  if (!Number.isInteger(c.panels) || c.panels < 0 || c.panels > MAX_PANELS) {
+    errors.push('acoustic panels must be an integer between 0 and ' + MAX_PANELS);
+  }
   if (c.source && c.listener && distance(c.source, c.listener) < 0.05) {
     errors.push('source and listener must be at least 5 cm apart');
   }
@@ -248,26 +284,30 @@ export function validateRoom(cfg) {
 
 /**
  * Per-band summary used by the table and charts: A, mean alpha and all three
- * predicted RT60 values, clamped to MAX_RT60 for display.
+ * predicted RT60 values, clamped to MAX_RT60 for display. `panels` is the
+ * number of added acoustic panels.
  */
-export function roomSummary(dims, materials) {
+export function roomSummary(dims, materials, panels = 0) {
   const s = totalSurfaceArea(dims);
   const v = roomVolume(dims);
+  const opts = { panels };
   return {
     volume: v,
     surfaceArea: s,
     meanFreePath: meanFreePath(dims),
     bands: OCTAVE_BANDS.map((f, i) => {
       const aWalls = equivalentAbsorptionArea(dims, materials, i, { air: false });
+      const aPanels = panelAbsorptionArea(i, panels);
       const aAir = airAbsorptionArea(dims, i);
-      const sabine = sabineRT60(dims, materials, i);
-      const eyring = eyringRT60(dims, materials, i);
-      const millington = millingtonRT60(dims, materials, i);
+      const sabine = sabineRT60(dims, materials, i, opts);
+      const eyring = eyringRT60(dims, materials, i, opts);
+      const millington = millingtonRT60(dims, materials, i, opts);
       return {
         band: i,
         frequency: f,
-        absorptionArea: aWalls + aAir,
+        absorptionArea: aWalls + aPanels + aAir,
         wallAbsorption: aWalls,
+        panelAbsorption: aPanels,
         airAbsorption: aAir,
         meanAlpha: meanAbsorption(dims, materials, i),
         sabine,

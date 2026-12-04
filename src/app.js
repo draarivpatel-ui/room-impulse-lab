@@ -2,7 +2,7 @@
  * Audio policy: no AudioContext is ever created on page load. Every audio
  * path (playback, auralization) exists only inside a real user click. */
 import {
-  SURFACE_IDS, MATERIALS, materialById
+  SURFACE_IDS, MATERIALS, MAX_PANELS, materialById
 } from './acoustics.js';
 import { simulate } from './sim.js';
 import { encodeWav, toCsv, rt60Rows, pathRows, exportJson } from './export.js';
@@ -12,9 +12,11 @@ import { renderRayPlan } from './raysvg.js';
 import { buildReport, reportJson, clarityRows, ansiRows } from './report.js';
 import { encodeState, decodeState } from './urlstate.js';
 import { runSelfTests } from './selftest.js';
+import { DEFAULT_PRESET_ID, presetById, presetIdFor } from './presets.js';
 
 const $ = (id) => document.getElementById(id);
 const state = { sim: null, timer: null, actx: null };
+const HOME = presetById(DEFAULT_PRESET_ID).room;
 const pct = (x) => (x * 100).toFixed(1) + '%';
 const num = (x, d = 2) => (Number.isFinite(x) ? Number(x).toFixed(d) : '--');
 const decayText = (x, flagged, unit = '') => Number.isFinite(x) ? num(x) + unit + (flagged ? '*' : '') : '--';
@@ -43,24 +45,25 @@ function populateMaterials() {
 function readControls() {
   return {
     dims: {
-      x: clampNum($('dim-x').value, 0.5, 60, 6),
-      y: clampNum($('dim-y').value, 0.5, 60, 4.5),
-      z: clampNum($('dim-z').value, 0.5, 20, 3)
+      x: clampNum($('dim-x').value, 0.5, 60, HOME.dims.x),
+      y: clampNum($('dim-y').value, 0.5, 60, HOME.dims.y),
+      z: clampNum($('dim-z').value, 0.5, 20, HOME.dims.z)
     },
     source: {
-      x: clampNum($('src-x').value, 0, 60, 2),
-      y: clampNum($('src-y').value, 0, 60, 1.6),
-      z: clampNum($('src-z').value, 0, 20, 1.2)
+      x: clampNum($('src-x').value, 0, 60, HOME.source.x),
+      y: clampNum($('src-y').value, 0, 60, HOME.source.y),
+      z: clampNum($('src-z').value, 0, 20, HOME.source.z)
     },
     listener: {
-      x: clampNum($('lis-x').value, 0, 60, 4.6),
-      y: clampNum($('lis-y').value, 0, 60, 3.2),
-      z: clampNum($('lis-z').value, 0, 20, 1.4)
+      x: clampNum($('lis-x').value, 0, 60, HOME.listener.x),
+      y: clampNum($('lis-y').value, 0, 60, HOME.listener.y),
+      z: clampNum($('lis-z').value, 0, 20, HOME.listener.z)
     },
     materials: Object.fromEntries(SURFACE_IDS.map((id) => [id, $('mat-' + id).value])),
     maxOrder: Math.round(clampNum($('order').value, 0, 6, 3)),
     seed: Math.max(1, Math.floor(clampNum($('seed').value, 1, 999999, 7))),
     duration: clampNum($('duration').value, 0.3, 4, 1.5),
+    panels: Math.round(clampNum($('panels').value, 0, MAX_PANELS, 0)),
     sampleRate: 44100
   };
 }
@@ -70,13 +73,8 @@ function schedule() {
   state.timer = setTimeout(run, 90);
 }
 
-/* URL-hash bookmarking: the live config rides in location.hash so any tuned
- * room is a shareable link. Restores before the first run, rewrites after
- * every successful simulation. */
-function restoreFromHash() {
-  let cfg = null;
-  try { cfg = decodeState(location.hash); } catch { cfg = null; }
-  if (!cfg) return false;
+/* Copy a decoded bookmark or a chosen preset into the form controls. */
+function writeControls(cfg) {
   $('dim-x').value = cfg.dims.x; $('dim-y').value = cfg.dims.y; $('dim-z').value = cfg.dims.z;
   $('src-x').value = cfg.source.x; $('src-y').value = cfg.source.y; $('src-z').value = cfg.source.z;
   $('lis-x').value = cfg.listener.x; $('lis-y').value = cfg.listener.y; $('lis-z').value = cfg.listener.z;
@@ -88,6 +86,17 @@ function restoreFromHash() {
   $('order-value').textContent = String(cfg.maxOrder);
   $('seed').value = cfg.seed;
   $('duration').value = cfg.duration;
+  $('panels').value = cfg.panels ?? 0;
+}
+
+/* URL-hash bookmarking: the live config rides in location.hash so any tuned
+ * room is a shareable link. Restores before the first run, rewrites after
+ * every successful simulation. */
+function restoreFromHash() {
+  let cfg = null;
+  try { cfg = decodeState(location.hash); } catch { cfg = null; }
+  if (!cfg) return false;
+  writeControls(cfg);
   return true;
 }
 
@@ -111,6 +120,40 @@ function run() {
   writeHash(cfg);
 }
 
+function runJudgeDemo() {
+  clearTimeout(state.timer);
+  $('judge-metrics').hidden = true;
+  $('judge-note').hidden = true;
+  writeControls(presetById('classroom').room);
+  run();
+  const before = state.sim;
+  if (!before) {
+    $('judge-result').textContent = 'The classroom simulation could not run. Review the room errors and try again.';
+    return;
+  }
+  const treatment = before.ansi.treatment;
+  $('panels').value = treatment ? treatment.panelCount : 0;
+  run();
+  const after = state.sim;
+  if (!after) {
+    $('judge-result').textContent = 'The treatment simulation could not run. Review the room errors and try again.';
+    return;
+  }
+  $('judge-result').textContent = 'Classroom demo snapshot. Eyring RT screen ' + before.ansi.verdict +
+    ' to ' + after.ansi.verdict + ' with ' + after.config.panels + ' computed acoustic panels.';
+  $('judge-rt').textContent = num(before.ansi.worstT60) + ' s to ' + num(after.ansi.worstT60) +
+    ' s against a ' + num(after.ansi.limit) + ' s limit.';
+  $('judge-clarity').textContent = dbText(before.clarity.broadband.c50) + ' to ' + dbText(after.clarity.broadband.c50);
+  $('judge-metrics').hidden = false;
+  $('judge-note').textContent = 'Simulation snapshot, not a measurement or compliance determination.' +
+    (treatment ? ' ' + treatment.basis + '. Estimated panel coverage ' + num(treatment.panelCoverageM2, 1) +
+      ' m2 ' + (treatment.exceedsCeilingArea ? 'exceeds' : 'fits within') + ' the ' +
+      num(treatment.ceilingAreaM2, 1) + ' m2 ceiling area.' : '') +
+    (before.broadband.decayMayBeTruncated || after.broadband.decayMayBeTruncated
+      ? ' Short impulse responses may bias decay and clarity estimates.' : '');
+  $('judge-note').hidden = false;
+}
+
 function showErrors(errors) {
   const el = $('error-banner');
   el.replaceChildren();
@@ -122,7 +165,8 @@ function showErrors(errors) {
   $('path-body').replaceChildren();
   $('clarity-body').replaceChildren();
   for (const id of ['card-eyring1k', 'card-sabine1k', 'card-measured1k', 'card-paths', 'card-mfp', 'card-volume', 'hero-t60', 'hero-paths', 'hero-direct', 'status-line', 'path-note',
-    'card-c50', 'card-c80', 'card-d50', 'card-edt', 'card-c50-rate', 'ansi-badge', 'ansi-detail', 'ansi-note', 'report-sha', 'ray-note']) {
+    'card-c50', 'card-c80', 'card-d50', 'card-edt', 'card-c50-rate', 'ansi-badge', 'ansi-detail', 'ansi-note', 'report-sha', 'ray-note',
+    'hero-ansi-badge', 'hero-ansi-detail', 'hero-ansi-note']) {
     const t = $(id);
     if (t) t.textContent = '--';
   }
@@ -133,8 +177,16 @@ function showErrors(errors) {
   }
   const svg = $('ray-svg');
   if (svg) svg.replaceChildren();
-  const badge = $('ansi-card');
-  if (badge) badge.classList.remove('pass', 'fail', 'scope');
+  for (const id of ['ansi-card', 'hero-screen']) {
+    const card = $(id);
+    if (card) card.classList.remove('pass', 'fail', 'scope');
+  }
+  const toggle = $('panel-toggle');
+  if (toggle) {
+    toggle.disabled = true;
+    toggle.setAttribute('aria-pressed', 'false');
+    toggle.firstChild.nodeValue = 'Add acoustic panels ';
+  }
 }
 
 function hideErrors() { $('error-banner').hidden = true; }
@@ -159,9 +211,12 @@ function renderAll(sim) {
   renderPaths(sim);
   renderCharts(sim);
   renderClarity(sim);
-  renderAnsi(sim);
+  renderScreen(sim, SCREEN_IDS.lab);
+  renderScreen(sim, SCREEN_IDS.hero);
+  renderPanelToggle(sim);
   renderRay(sim);
   renderFingerprint(sim);
+  $('room-preset').value = presetIdFor(sim.config);
   const alpha = materialById(sim.config.materials.floor).alpha[3];
   $('status-line').textContent =
     'Room ' + num(sim.config.dims.x, 1) + ' x ' + num(sim.config.dims.y, 1) + ' x ' + num(sim.config.dims.z, 1) +
@@ -169,6 +224,7 @@ function renderAll(sim) {
     decayText(measured1k.t30, measured1k.decayMayBeTruncated, ' s') +
     (Number.isFinite(measured1k.t30) ? ' (R2 ' + num(measured1k.r2, 3) + ')' : '') +
     '. Floor alpha ' + pct(alpha) + ' at 1 kHz.' +
+    (sim.config.panels > 0 ? ' ' + sim.config.panels + ' acoustic panels added.' : '') +
     (sim.broadband.decayMayBeTruncated ? ' * Short impulse response may bias decay fits. Increase IR duration.' : '');
 }
 
@@ -266,27 +322,56 @@ function renderClarity(sim) {
   }
 }
 
-function renderAnsi(sim) {
+/* The same classroom screen fills the card in the hero and the card in the
+ * lab, so the two verdicts can never disagree. */
+const SCREEN_IDS = {
+  lab: { card: 'ansi-card', badge: 'ansi-badge', detail: 'ansi-detail', note: 'ansi-note' },
+  hero: { card: 'hero-screen', badge: 'hero-ansi-badge', detail: 'hero-ansi-detail', note: 'hero-ansi-note' }
+};
+
+function renderScreen(sim, ids) {
   const a = sim.ansi;
-  const card = $('ansi-card');
+  const card = $(ids.card);
   card.classList.remove('pass', 'fail', 'scope');
   card.classList.add(a.verdict === 'PASS' ? 'pass' : a.verdict === 'FAIL' ? 'fail' : 'scope');
-  $('ansi-badge').textContent = a.verdict;
-  $('ansi-detail').textContent = a.verdict === 'SCOPE'
+  $(ids.badge).textContent = a.verdict;
+  $(ids.detail).textContent = a.verdict === 'SCOPE'
     ? 'classroom scope ends at 566 m3'
     : 'ANSI S12.60 RT limit ' + num(a.limit, 1) + ' s, 500 to 2000 Hz';
   const tr = a.treatment;
   let note = a.verdict === 'SCOPE'
     ? 'Above the classroom volume scope.'
     : 'Longest modeled RT60 is ' + num(a.worstT60) + ' s at ' + a.worstBand + ' Hz.';
+  if (sim.config.panels > 0) note += ' ' + sim.config.panels + ' acoustic panels are in the room.';
   if (tr) {
     note += ' Preliminary Sabine estimate for added absorption at ' + tr.frequency + ' Hz: ' +
-      tr.panelCount + ' ' + tr.material + ' panels would cover ' + num(tr.panelCoverageM2, 1) + ' m2.';
+      tr.panelCount + (tr.panelsApplied > 0 ? ' more' : '') + ' ' + tr.material +
+      ' panels would cover ' + num(tr.panelCoverageM2, 1) + ' m2.';
     if (tr.exceedsCeilingArea) {
       note += ' This exceeds the ' + num(tr.ceilingAreaM2, 1) + ' m2 ceiling area and cannot fit on the ceiling.';
     }
   }
-  $('ansi-note').textContent = a.scope + '. ' + note;
+  $(ids.note).textContent = a.scope + '. ' + note;
+}
+
+/* The one-control treatment. Pressed, it removes every panel. At rest while
+ * the room fails, one press adds exactly the estimated panel count. Once the
+ * room passes, or leaves the classroom scope, there is no estimate to apply
+ * and the button rests. */
+function renderPanelToggle(sim) {
+  const btn = $('panel-toggle');
+  const tr = sim.ansi.treatment;
+  if (sim.config.panels > 0) {
+    btn.disabled = false;
+    btn.setAttribute('aria-pressed', 'true');
+    btn.firstChild.nodeValue = 'Remove the ' + sim.config.panels + ' panels ';
+    $('panel-glyph').textContent = '-';
+  } else {
+    btn.disabled = !tr;
+    btn.setAttribute('aria-pressed', 'false');
+    btn.firstChild.nodeValue = tr ? 'Add ' + tr.panelCount + ' acoustic panels ' : 'Add acoustic panels ';
+    $('panel-glyph').textContent = '+';
+  }
 }
 
 /* The interactive ray-bounce plan: drag moves the real controls. */
@@ -304,7 +389,7 @@ function renderRay(sim) {
   const n1 = sim.paths.filter((p) => p.order === 1 && p.lattice[2] === 0).length;
   const n2 = sim.paths.filter((p) => p.order === 2 && p.lattice[2] === 0).length;
   $('ray-note').textContent =
-    'Direct + ' + n1 + ' first-order + ' + n2 + ' second-order in-plane specular rays. Drag the source or listener to move it.';
+    'Direct + ' + n1 + ' first-order + ' + n2 + ' second-order rays. Drag the source or listener to move it.';
 }
 
 /* SHA-256 fingerprint preview of the downloadable acoustic report. */
@@ -395,6 +480,15 @@ async function auralize() {
   if (playSamples(wet, sr, 0.9)) toast('Playing the room auralization.');
 }
 
+/* The A/B label appears beside the hero button and in the listen section. */
+function setAbStatus(text) {
+  for (const id of ['ab-status', 'hero-ab-status']) {
+    const el = $(id);
+    el.hidden = text === null;
+    if (text !== null) el.textContent = text;
+  }
+}
+
 /* A/B audition: the dry sweep, a beat of silence, then the same sweep
  * convolved with the room. Scheduled on one context so the comparison is
  * sample-aligned. */
@@ -412,13 +506,12 @@ async function abCompare() {
   playSamples(dry, sr, 0.9, t0);
   playSamples(wet || dry, sr, 0.9, t0 + dryDur + gap);
   const ab = $('ab-status');
-  ab.hidden = false;
-  ab.textContent = 'A: dry sweep';
+  setAbStatus('A: dry sweep');
   clearTimeout(ab._t1); clearTimeout(ab._t2);
   ab._t1 = setTimeout(() => {
-    ab.textContent = wet ? 'B: convolved with the room IR' : 'B: dry sweep (offline render unavailable)';
+    setAbStatus(wet ? 'B: the same sweep played through this room' : 'B: dry sweep (offline render unavailable)');
   }, (dryDur + gap) * 1000 + 80);
-  ab._t2 = setTimeout(() => { ab.hidden = true; }, (2 * dryDur + gap + 0.6) * 1000);
+  ab._t2 = setTimeout(() => { setAbStatus(null); }, (2 * dryDur + gap + 0.6) * 1000);
 }
 
 /* ---------- downloads ---------- */
@@ -449,7 +542,7 @@ function wire() {
   populateMaterials();
   const ids = [
     'dim-x', 'dim-y', 'dim-z', 'src-x', 'src-y', 'src-z',
-    'lis-x', 'lis-y', 'lis-z', 'order', 'seed', 'duration',
+    'lis-x', 'lis-y', 'lis-z', 'order', 'seed', 'duration', 'panels',
     ...SURFACE_IDS.map((id) => 'mat-' + id)
   ];
   for (const id of ids) {
@@ -458,6 +551,23 @@ function wire() {
     if (el) el.addEventListener('change', schedule);
   }
   $('order').addEventListener('input', () => { $('order-value').textContent = $('order').value; });
+  $('judge-demo').addEventListener('click', runJudgeDemo);
+
+  $('room-preset').addEventListener('change', () => {
+    const chosen = presetById($('room-preset').value);
+    if (!chosen) {
+      $('room-preset').value = state.sim ? presetIdFor(state.sim.config) : DEFAULT_PRESET_ID;
+      return;
+    }
+    writeControls(chosen.room);
+    run();
+  });
+  $('panel-toggle').addEventListener('click', () => {
+    const sim = state.sim;
+    if (!sim) return;
+    $('panels').value = sim.config.panels > 0 ? 0 : (sim.ansi.treatment ? sim.ansi.treatment.panelCount : 0);
+    run();
+  });
 
   $('play-sweep').addEventListener('click', () => {
     const sim = state.sim;
@@ -467,7 +577,7 @@ function wire() {
     if (state.sim && playSamples(state.sim.playback, state.sim.sampleRate, 0.9)) toast('Playing the impulse response.');
   });
   $('auralize').addEventListener('click', auralize);
-  $('hear-room').addEventListener('click', auralize);
+  $('hear-room').addEventListener('click', abCompare);
   $('ab-compare').addEventListener('click', abCompare);
 
   $('export-wav').addEventListener('click', () => {

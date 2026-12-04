@@ -35,9 +35,37 @@
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-copy">
         <h1 id="hero-title">Room Impulse Lab</h1>
+        <p class="problem-statement">Classroom echoes can blur speech, but choosing acoustic treatment without a before-and-after model is guesswork.</p>
         <div class="hero-actions">
-          <button class="button primary" id="hear-room" type="button">Hear the room <span aria-hidden="true">♪</span></button>
+          <button class="button primary" id="judge-demo" type="button" aria-describedby="judge-result">Run 30s Judge Demo</button>
+          <button class="button ghost" id="hear-room" type="button">Hear the room <span aria-hidden="true">♪</span></button>
           <a class="button ghost" href="#lab">Open the lab <span aria-hidden="true">→</span></a>
+        </div>
+        <div class="judge-proof" id="judge-proof" role="status" aria-live="polite" aria-atomic="true">
+          <p id="judge-result">Replace the current room with a classroom, apply its computed panel estimate, and get a silent comparison for a 30-second review.</p>
+          <dl class="judge-metrics" id="judge-metrics" hidden>
+            <div><dt>Worst screened RT60, before to after</dt><dd id="judge-rt">Not run</dd></div>
+            <div><dt>Simulated speech clarity C50, before to after</dt><dd id="judge-clarity">Not run</dd></div>
+          </dl>
+          <p class="judge-note" id="judge-note" hidden></p>
+        </div>
+        <p class="ab-status" id="hero-ab-status" role="status" aria-live="polite" hidden></p>
+        <div class="hero-room">
+          <label class="field" for="room-preset">Room preset
+            <select id="room-preset" class="select">
+              <option value="custom" hidden>Custom room</option>
+              <option value="classroom" selected>Untreated classroom</option>
+              <option value="studio">Small studio</option>
+              <option value="hall">Hall</option>
+            </select>
+          </label>
+          <button class="button ghost" id="panel-toggle" type="button" aria-pressed="false">Add acoustic panels <span aria-hidden="true" id="panel-glyph">+</span></button>
+        </div>
+        <div class="hero-screen ansi-card" id="hero-screen" aria-label="Classroom reverberation screen">
+          <span class="metric-label">Eyring classroom RT screen</span>
+          <strong class="metric-value ansi-badge" id="hero-ansi-badge">--</strong>
+          <span class="metric-foot" id="hero-ansi-detail">--</span>
+          <p class="ansi-note" id="hero-ansi-note">--</p>
         </div>
         <ul class="hero-facts" aria-label="Project facts">
           <li><strong>Geometric acoustics</strong> image sources to order 6</li>
@@ -46,26 +74,23 @@
           <li><strong>Offline</strong> no network, audio only on your click</li>
         </ul>
       </div>
-      <aside class="hero-panel" aria-label="Live room snapshot">
-        <div class="panel-head">
-          <span class="live-badge"><span aria-hidden="true">●</span> MODEL</span>
+      <div class="hero-visual">
+        <figure class="chart-card hero-plan">
+          <figcaption><span class="chart-title">Ray-bounce plan</span><span class="chart-sub" id="ray-note">--</span></figcaption>
+          <svg id="ray-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" role="img" aria-label="Interactive top-down ray-bounce plan: drag the source or listener to update the model"></svg>
+        </figure>
+        <p class="hero-numbers">Reverberation at 1 kHz <strong id="hero-t60">--</strong>. <strong id="hero-paths">--</strong> image sources. Direct sound after <strong id="hero-direct">--</strong>.</p>
+        <div class="hero-charts">
+          <figure class="chart-card">
+            <figcaption><span class="chart-title">Impulse response</span></figcaption>
+            <canvas id="wave-canvas" width="620" height="420" role="img" aria-label="Impulse response waveform over time"></canvas>
+          </figure>
+          <figure class="chart-card">
+            <figcaption><span class="chart-title">Schroeder decay</span></figcaption>
+            <canvas id="decay-canvas" width="620" height="420" role="img" aria-label="Schroeder energy decay curve with fitted T30 slope"></canvas>
+          </figure>
         </div>
-        <div class="snapshot-metric">
-          <span class="snapshot-label">Eyring reverberation at 1 kHz</span>
-          <span class="snapshot-value" id="hero-t60">--</span>
-          <span class="snapshot-sub">Computed from room volume and absorption</span>
-        </div>
-        <div class="snapshot-metric">
-          <span class="snapshot-label">Specular image sources</span>
-          <span class="snapshot-value" id="hero-paths">--</span>
-          <span class="snapshot-sub">Reflected copies of the source, delay sorted</span>
-        </div>
-        <div class="snapshot-metric">
-          <span class="snapshot-label">Direct sound delay</span>
-          <span class="snapshot-value" id="hero-direct">--</span>
-          <span class="snapshot-sub">Distance divided by 343 m/s</span>
-        </div>
-      </aside>
+      </div>
     </section>
 
     <p class="error-banner" id="error-banner" role="alert" hidden></p>
@@ -80,23 +105,23 @@
       <div class="control-grid">
         <fieldset class="control-block">
           <legend class="control-legend">Room size (m)</legend>
-          <label class="field" for="dim-x">Length x <input id="dim-x" type="number" min="0.5" max="60" step="0.1" value="6.0" class="number-input"></label>
-          <label class="field" for="dim-y">Width y <input id="dim-y" type="number" min="0.5" max="60" step="0.1" value="4.5" class="number-input"></label>
+          <label class="field" for="dim-x">Length x <input id="dim-x" type="number" min="0.5" max="60" step="0.1" value="9.0" class="number-input"></label>
+          <label class="field" for="dim-y">Width y <input id="dim-y" type="number" min="0.5" max="60" step="0.1" value="7.0" class="number-input"></label>
           <label class="field" for="dim-z">Height z <input id="dim-z" type="number" min="0.5" max="20" step="0.1" value="3.0" class="number-input"></label>
         </fieldset>
 
         <fieldset class="control-block">
           <legend class="control-legend">Source position (m)</legend>
-          <label class="field" for="src-x">x <input id="src-x" type="number" min="0" max="60" step="0.1" value="2.0" class="number-input"></label>
-          <label class="field" for="src-y">y <input id="src-y" type="number" min="0" max="60" step="0.1" value="1.6" class="number-input"></label>
-          <label class="field" for="src-z">z <input id="src-z" type="number" min="0" max="20" step="0.1" value="1.2" class="number-input"></label>
+          <label class="field" for="src-x">x <input id="src-x" type="number" min="0" max="60" step="0.1" value="2.2" class="number-input"></label>
+          <label class="field" for="src-y">y <input id="src-y" type="number" min="0" max="60" step="0.1" value="1.2" class="number-input"></label>
+          <label class="field" for="src-z">z <input id="src-z" type="number" min="0" max="20" step="0.1" value="1.5" class="number-input"></label>
         </fieldset>
 
         <fieldset class="control-block">
           <legend class="control-legend">Listener position (m)</legend>
-          <label class="field" for="lis-x">x <input id="lis-x" type="number" min="0" max="60" step="0.1" value="4.6" class="number-input"></label>
-          <label class="field" for="lis-y">y <input id="lis-y" type="number" min="0" max="60" step="0.1" value="3.2" class="number-input"></label>
-          <label class="field" for="lis-z">z <input id="lis-z" type="number" min="0" max="20" step="0.1" value="1.4" class="number-input"></label>
+          <label class="field" for="lis-x">x <input id="lis-x" type="number" min="0" max="60" step="0.1" value="7.0" class="number-input"></label>
+          <label class="field" for="lis-y">y <input id="lis-y" type="number" min="0" max="60" step="0.1" value="5.2" class="number-input"></label>
+          <label class="field" for="lis-z">z <input id="lis-z" type="number" min="0" max="20" step="0.1" value="1.1" class="number-input"></label>
         </fieldset>
 
         <fieldset class="control-block">
@@ -106,6 +131,7 @@
           </label>
           <label class="field" for="seed">Noise seed <input id="seed" type="number" min="1" max="999999" step="1" value="7" class="number-input"></label>
           <label class="field" for="duration">IR length s <input id="duration" type="number" min="0.3" max="4" step="0.1" value="1.5" class="number-input"></label>
+          <label class="field" for="panels">Acoustic panels <input id="panels" type="number" min="0" max="500" step="1" value="0" class="number-input"></label>
         </fieldset>
       </div>
 
@@ -114,8 +140,8 @@
         <div class="control-block"><label class="field" for="mat-xMax">Wall x = L <select id="mat-xMax" class="select" data-default="gypsum"></select></label></div>
         <div class="control-block"><label class="field" for="mat-yMin">Wall y = 0 <select id="mat-yMin" class="select" data-default="glass"></select></label></div>
         <div class="control-block"><label class="field" for="mat-yMax">Wall y = W <select id="mat-yMax" class="select" data-default="gypsum"></select></label></div>
-        <div class="control-block"><label class="field" for="mat-floor">Floor <select id="mat-floor" class="select" data-default="carpet"></select></label></div>
-        <div class="control-block"><label class="field" for="mat-ceiling">Ceiling <select id="mat-ceiling" class="select" data-default="acoustictile"></select></label></div>
+        <div class="control-block"><label class="field" for="mat-floor">Floor <select id="mat-floor" class="select" data-default="wood"></select></label></div>
+        <div class="control-block"><label class="field" for="mat-ceiling">Ceiling <select id="mat-ceiling" class="select" data-default="gypsum"></select></label></div>
       </div>
 
       <div class="headline-metrics" id="headline-metrics">
@@ -181,7 +207,7 @@
     <section class="section" aria-labelledby="charts-title">
       <div class="section-head">
         <div>
-          <h2 id="charts-title">Geometry, waveform and decay.</h2>
+          <h2 id="charts-title">Image sources and octave bands.</h2>
         </div>
       </div>
       <div class="charts-grid">
@@ -190,20 +216,8 @@
           <canvas id="plan-canvas" width="620" height="420" role="img" aria-label="Top down room plan with source, listener and first-order image sources"></canvas>
         </figure>
         <figure class="chart-card">
-          <figcaption><span class="chart-title">Impulse response</span><span class="chart-sub">direct, reflections, diffuse tail</span></figcaption>
-          <canvas id="wave-canvas" width="620" height="420" role="img" aria-label="Impulse response waveform over time"></canvas>
-        </figure>
-        <figure class="chart-card">
-          <figcaption><span class="chart-title">Schroeder decay</span><span class="chart-sub">backward-integrated energy</span></figcaption>
-          <canvas id="decay-canvas" width="620" height="420" role="img" aria-label="Schroeder energy decay curve with fitted T30 slope"></canvas>
-        </figure>
-        <figure class="chart-card">
           <figcaption><span class="chart-title">RT60 by octave band</span><span class="chart-sub">models vs measured</span></figcaption>
           <canvas id="bands-canvas" width="620" height="420" role="img" aria-label="Bar chart of reverberation time per octave band for Sabine, Eyring and measured T30"></canvas>
-        </figure>
-        <figure class="chart-card wide">
-          <figcaption><span class="chart-title">Ray-bounce plan</span><span class="chart-sub" id="ray-note">--</span></figcaption>
-          <svg id="ray-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" role="img" aria-label="Interactive top-down ray-bounce plan: drag the source or listener to update the model"></svg>
         </figure>
       </div>
     </section>

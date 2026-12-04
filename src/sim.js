@@ -3,7 +3,7 @@
  * back per octave band. One entry point for the app and the test suite. */
 
 import {
-  DEFAULT_ROOM, OCTAVE_BANDS, validateRoom, roomSummary, distance
+  DEFAULT_ROOM, OCTAVE_BANDS, PANEL_MATERIAL_ID, validateRoom, roomSummary, distance
 } from './acoustics.js';
 import { allPaths, directPath } from './images.js';
 import { synthesizeIR, normalizePeak, schroeder, fitDecay, applyBandpass, bandpassBiquad, estimateRT60, BAND_Q, BAND_STAGES } from './ir.js';
@@ -19,7 +19,8 @@ export function mergeConfig(cfg = {}) {
     maxOrder: cfg.maxOrder ?? base.maxOrder,
     seed: cfg.seed ?? base.seed,
     sampleRate: cfg.sampleRate ?? base.sampleRate,
-    duration: cfg.duration ?? base.duration
+    duration: cfg.duration ?? base.duration,
+    panels: cfg.panels ?? base.panels
   };
 }
 
@@ -32,7 +33,7 @@ export function simulate(cfg = {}) {
   const check = validateRoom(config);
   if (!check.ok) return { ok: false, errors: check.errors, config };
 
-  const summary = roomSummary(config.dims, config.materials);
+  const summary = roomSummary(config.dims, config.materials, config.panels);
   const paths = allPaths(config);
   const direct = directPath(config);
   const { ir, sampleRate, tailGain } = synthesizeIR(config);
@@ -63,7 +64,7 @@ export function simulate(cfg = {}) {
   const clarity = clarityTable(ir, sampleRate, directSample);
   for (const band of clarity.bands) band.decayMayBeTruncated = measured[band.band].decayMayBeTruncated;
   const ansi = {
-    ...ansiClassroom(config.dims, config.materials, (b) => summary.bands[b].eyring),
+    ...ansiClassroom(config.dims, config.materials, (b) => summary.bands[b].eyring, PANEL_MATERIAL_ID, config.panels),
     basis: 'Eyring',
     scope: 'RT screen only; not a compliance determination'
   };

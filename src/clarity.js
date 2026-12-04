@@ -10,10 +10,12 @@
  */
 
 import {
-  OCTAVE_BANDS, SABINE_K, roomVolume, equivalentAbsorptionArea,
-  materialById, safeDiv
+  OCTAVE_BANDS, SABINE_K, PANEL_AREA, PANEL_MATERIAL_ID, roomVolume,
+  equivalentAbsorptionArea, materialById, safeDiv
 } from './acoustics.js';
 import { schroeder, fitDecay, applyBandpass, bandpassBiquad, BAND_Q, BAND_STAGES } from './ir.js';
+
+export { PANEL_AREA };
 
 /** Split at a time in milliseconds after the possibly fractional direct sample. */
 export function energySplit(ir, sampleRate, ms, directSample = 0) {
@@ -123,9 +125,13 @@ export function ansiVolumeLimit(volumeM3) {
 
 /**
  * Compare caller-supplied per-band T60 values with ANSI S12.60 thresholds.
- * verdict: 'PASS' | 'FAIL' | 'SCOPE'. `treatment` is a preliminary estimate.
+ * verdict: 'PASS' | 'FAIL' | 'SCOPE'. For a failing room, `treatment` is the
+ * preliminary estimate for the screened band that needs the most additional
+ * panels on top of the `panels` already in the room. Because that estimate
+ * is Sabine and the screen reads Eyring, which never runs longer than Sabine
+ * for the same room, applying the estimate clears every screened band.
  */
-export function ansiClassroom(dims, materials, getT60, panelMaterialId = 'acoustictile') {
+export function ansiClassroom(dims, materials, getT60, panelMaterialId = PANEL_MATERIAL_ID, panels = 0) {
   const v = roomVolume(dims);
   const limit = ansiVolumeLimit(v);
   const read = typeof getT60 === 'function' ? getT60 : null;
@@ -157,31 +163,43 @@ export function ansiClassroom(dims, materials, getT60, panelMaterialId = 'acoust
     worstBand: worst ? worst.frequency : NaN,
     worstT60: worst ? worst.t60 : NaN,
     bands: bandInfo,
-    treatment: pass ? null : treatmentFor(dims, materials, limit, worst ? worst.band : 3, panelMaterialId)
+    treatment: pass ? null : governingTreatment(dims, materials, limit, bandInfo, panelMaterialId, panels)
   };
 }
 
-/**
- * Absorption needed to pull the worst ANSI band down to the limit:
- * Sabine needs A_req = 0.161 V / T_limit; the gap is filled with panels of a
- * chosen material (default acoustic ceiling tile) of PANEL_AREA square
- * metres each. Returns panel count and geometry, or null when no finite
- * deficit exists.
- */
-export const PANEL_AREA = 1.2; // m2 per recommended treatment panel
+/* The estimate for the screened band that needs the most additional panels.
+ * Panels absorb less at 500 Hz than at 2 kHz, so the liveliest band is not
+ * always the one that governs the panel count. */
+function governingTreatment(dims, materials, limit, bandInfo, panelMaterialId, panels) {
+  let governing = null;
+  for (const b of bandInfo) {
+    if (Number.isFinite(b.t60) && b.t60 <= limit + 1e-9) continue;
+    const estimate = treatmentFor(dims, materials, limit, b.band, panelMaterialId, panels);
+    if (estimate && (!governing || estimate.panelCount > governing.panelCount)) governing = estimate;
+  }
+  return governing;
+}
 
-export function treatmentFor(dims, materials, limitT60, band = 3, panelMaterialId = 'acoustictile') {
+/**
+ * Absorption needed to pull one band down to the limit: Sabine needs
+ * A_req = 0.161 V / T_limit; the gap is filled with panels of a chosen
+ * material (default acoustic ceiling tile) of PANEL_AREA square metres each,
+ * counting the `panels` already in the room. Returns panel count and
+ * geometry, or null when no finite deficit exists.
+ */
+export function treatmentFor(dims, materials, limitT60, band = 3, panelMaterialId = PANEL_MATERIAL_ID, panels = 0) {
   const v = roomVolume(dims);
   if (!(v > 0) || !(limitT60 > 0)) return null;
-  const aNow = equivalentAbsorptionArea(dims, materials, band, { air: true });
+  const mat = materialById(panelMaterialId);
+  const alpha = Math.max(0.01, mat.alpha[band] ?? 0.5);
+  const applied = Number.isInteger(panels) && panels > 0 ? panels : 0;
+  const aNow = equivalentAbsorptionArea(dims, materials, band, { air: true }) + applied * PANEL_AREA * alpha;
   const aReq = (SABINE_K * v) / limitT60;
   const deficit = aReq - aNow;
   if (!(deficit > 0)) return null;
-  const mat = materialById(panelMaterialId);
-  const alpha = Math.max(0.01, mat.alpha[band] ?? 0.5);
   const areaNeeded = deficit / alpha;
-  const panels = Math.ceil(areaNeeded / PANEL_AREA - 1e-9);
-  const panelCoverageM2 = panels * PANEL_AREA;
+  const panelsNeeded = Math.ceil(areaNeeded / PANEL_AREA - 1e-9);
+  const panelCoverageM2 = panelsNeeded * PANEL_AREA;
   const ceilingAreaM2 = dims.x * dims.y;
   return {
     basis: 'Preliminary Sabine estimate assuming added absorption',
@@ -198,6 +216,7 @@ export function treatmentFor(dims, materials, limitT60, band = 3, panelMaterialI
     panelAlpha: alpha,
     panelAreaM2: PANEL_AREA,
     areaNeededM2: areaNeeded,
-    panelCount: panels
+    panelCount: panelsNeeded,
+    panelsApplied: applied
   };
 }
